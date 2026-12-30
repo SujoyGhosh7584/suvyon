@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.models.document import Document, DocumentStatus
 from app.repositories.base_repository import BaseRepository
@@ -41,6 +41,25 @@ class DocumentRepository(BaseRepository[Document]):
             Document.workspace_id == workspace_id,
         )
         return self.session.execute(stmt).scalar_one_or_none()
+
+    def get_by_id(self, document_id: UUID) -> Document | None:
+        return self.session.get(Document, document_id)
+
+    def queue_retry(self, document: Document) -> bool:
+        result = self.session.execute(
+            update(Document)
+            .where(
+                Document.id == document.id,
+                Document.status == DocumentStatus.FAILED,
+            )
+            .values(status=DocumentStatus.PENDING, error_message=None)
+        )
+        if result.rowcount != 1:
+            self.session.rollback()
+            return False
+        self.session.commit()
+        self.session.refresh(document)
+        return True
 
     def get_ready_by_workspace(self, workspace_id: UUID) -> list[Document]:
         stmt = select(Document).where(

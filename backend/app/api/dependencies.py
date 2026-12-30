@@ -13,6 +13,7 @@ from app.repositories.message_repository import MessageRepository
 from app.repositories.otp_repository import OtpRepository
 from app.repositories.oauth_account_repository import OAuthAccountRepository
 from app.repositories.user_repository import UserRepository
+from app.repositories.user_settings_repository import UserSettingsRepository
 from app.repositories.workspace_repository import WorkspaceRepository
 from app.services.agent_service import AgentService
 from app.services.api_key_service import ApiKeyService
@@ -23,6 +24,7 @@ from app.services.document_service import DocumentService
 from app.services.knowledge_base_service import KnowledgeBaseService
 from app.services.github_service import GitHubService
 from app.services.user_service import UserService
+from app.services.user_settings_service import UserSettingsService
 from app.services.workspace_service import WorkspaceService
 
 
@@ -105,6 +107,20 @@ def get_user_service(
     return UserService(user_repository=user_repository)
 
 
+def get_user_settings_repository(
+    db: Annotated[Session, Depends(get_db)],
+) -> UserSettingsRepository:
+    return UserSettingsRepository(db)
+
+
+def get_user_settings_service(
+    repository: Annotated[
+        UserSettingsRepository, Depends(get_user_settings_repository)
+    ],
+) -> UserSettingsService:
+    return UserSettingsService(repository=repository)
+
+
 def get_workspace_service(
     workspace_repository: Annotated[WorkspaceRepository, Depends(get_workspace_repository)],
 ) -> WorkspaceService:
@@ -155,9 +171,8 @@ def get_knowledge_base_repository(
 
 def get_document_service(
     document_repository: Annotated[DocumentRepository, Depends(get_document_repository)],
-    db: Annotated[Session, Depends(get_db)],
 ) -> DocumentService:
-    return DocumentService(document_repository=document_repository, session=db)
+    return DocumentService(document_repository=document_repository)
 
 
 def get_knowledge_base_service(

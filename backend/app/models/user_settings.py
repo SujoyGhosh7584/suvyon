@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import Boolean, ForeignKey, String
+from sqlalchemy import Boolean, Float, ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,7 +27,15 @@ class UserSettings(Base, BaseModel):
     )
 
     # UI preferences
-    theme: Mapped[str] = mapped_column(String(50), default="dark", nullable=False)
+    theme: Mapped[str] = mapped_column(
+        String(50), default="midnight", server_default="midnight", nullable=False
+    )
+
+    font_scale: Mapped[float] = mapped_column(
+        Float, default=1.0, server_default="1.0", nullable=False
+    )
+
+    text_color: Mapped[str | None] = mapped_column(String(7), nullable=True)
 
     language: Mapped[str] = mapped_column(String(10), default="en", nullable=False)
 

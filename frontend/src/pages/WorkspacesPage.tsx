@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArrowUpRight, Plus, Sparkles, Star, Trash2 } from "lucide-react";
 import { BrandOrb } from "@/components/AIBackdrop";
+import { GuestTrialBanner } from "@/components/GuestTrialBanner";
 import { useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { getErrorMessage } from "@/lib/api";
@@ -57,6 +58,7 @@ export function WorkspacesPage() {
 
   return (
     <div className="workspace-directory relative min-h-screen px-6 py-6">
+      <GuestTrialBanner />
 
       <div className="page-enter relative mx-auto max-w-5xl">
         <div className="mb-5 flex items-start justify-between gap-6">
@@ -67,7 +69,7 @@ export function WorkspacesPage() {
             Pick a space for chat, agents, and knowledge — each with its own files and history.
           </p>
           </div>
-          <div className="flex items-center gap-4"><button type="button" className="text-sm text-slate-600 hover:text-indigo-600" onClick={async () => { await logout(); navigate("/login"); }}>Sign out</button><BrandOrb /></div>
+          <div className="flex items-center gap-4"><button type="button" className="text-sm text-slate-600 hover:text-indigo-600" onClick={async () => { await logout(); navigate("/login"); }}>{user?.is_guest ? "End guest session" : "Sign out"}</button><BrandOrb /></div>
         </div>
 
         <div className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 text-slate-950">

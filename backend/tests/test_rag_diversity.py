@@ -41,3 +41,28 @@ def test_diversify_fills_remaining_slots_by_rank():
 
     selected = _diversify_chunk_ids(ranked, top_k=3)
     assert selected == [c1, c3, c2]
+
+
+def test_similarity_search_fuses_lexical_and_vector_candidates():
+    from app.rag.vector_store import similarity_search
+
+    statements = []
+
+    class Result:
+        def scalar(self):
+            return 1
+
+        def __iter__(self):
+            return iter([])
+
+    class Session:
+        def execute(self, statement, _params=None):
+            statements.append(str(statement))
+            return Result()
+
+    assert similarity_search(
+        Session(), uuid4(), [0.0] * 768, query_text="exact project identifier"
+    ) == []
+    hybrid_query = next(statement for statement in statements if "lexical_ranked" in statement)
+    assert "plainto_tsquery('simple', :query)" in hybrid_query
+    assert "embedding <=> CAST(:embedding AS vector)" in hybrid_query

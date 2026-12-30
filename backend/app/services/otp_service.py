@@ -57,9 +57,11 @@ class OtpService:
         self._generate_code = generate_code or generate_otp_code
 
     def send_verification(self, email: str, *, commit: bool = True) -> None:
-        self._require_smtp()
         normalized = _normalize_email(email)
         user = self._user_repository.get_by_email(normalized)
+        if user is not None and getattr(user, "is_guest", False):
+            return
+        self._require_smtp()
         if user is None or user.is_verified:
             return
         self._issue(
@@ -88,9 +90,11 @@ class OtpService:
             raise
 
     def request_password_reset(self, email: str) -> None:
-        self._require_smtp()
         normalized = _normalize_email(email)
         user = self._user_repository.get_by_email(normalized)
+        if user is not None and getattr(user, "is_guest", False):
+            return
+        self._require_smtp()
         if user is None or not user.is_active:
             return
         self._issue(

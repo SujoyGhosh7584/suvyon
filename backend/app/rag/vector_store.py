@@ -70,6 +70,7 @@ def similarity_search(
     query_embedding: list[float],
     top_k: int = 5,
     max_distance: float = MAX_COSINE_DISTANCE,
+    query_text: str | None = None,
 ) -> list[DocumentChunk]:
     """
     Find the top_k most similar chunks using cosine similarity.
@@ -99,38 +100,90 @@ def similarity_search(
         except Exception:
             pass
 
-    stmt = text("""
-        WITH scored AS (
-            SELECT id, document_id,
-                   embedding <=> CAST(:embedding AS vector) AS dist
-            FROM document_chunks
-            WHERE knowledge_base_id = :kb_id
-        ),
-        ranked AS (
-            SELECT id, document_id, dist,
-                   ROW_NUMBER() OVER (
-                       PARTITION BY document_id ORDER BY dist
-                   ) AS rn
-            FROM scored
-        )
-        SELECT id, document_id, dist
-        FROM ranked
-        WHERE rn <= :per_doc
-          AND dist <= :max_distance
-        ORDER BY dist
-        LIMIT :fetch_k
-    """)
+    params = {
+        "kb_id": str(knowledge_base_id),
+        "embedding": str(query_embedding),
+        "per_doc": per_doc,
+        "max_distance": max_distance,
+        "fetch_k": max(top_k * 4, 40),
+    }
+    if query_text:
+        params["query"] = query_text
+        stmt = text("""
+            WITH vector_ranked AS (
+                SELECT id, document_id,
+                       ROW_NUMBER() OVER (ORDER BY dist) AS rank
+                FROM (
+                    SELECT id, document_id,
+                           embedding <=> CAST(:embedding AS vector) AS dist
+                    FROM document_chunks
+                    WHERE knowledge_base_id = :kb_id
+                      AND embedding <=> CAST(:embedding AS vector) <= :max_distance
+                    ORDER BY dist
+                    LIMIT :fetch_k
+                ) AS vector_candidates
+            ),
+            lexical_ranked AS (
+                SELECT id, document_id,
+                       ROW_NUMBER() OVER (ORDER BY lexical_score DESC) AS rank
+                FROM (
+                    SELECT id, document_id,
+                           ts_rank_cd(
+                               to_tsvector('simple', content),
+                               plainto_tsquery('simple', :query)
+                           ) AS lexical_score
+                    FROM document_chunks
+                    WHERE knowledge_base_id = :kb_id
+                      AND to_tsvector('simple', content) @@ plainto_tsquery('simple', :query)
+                    ORDER BY lexical_score DESC
+                    LIMIT :fetch_k
+                ) AS lexical_candidates
+            ),
+            candidates AS (
+                SELECT id, document_id, 1.0 / (60 + rank) AS score FROM vector_ranked
+                UNION ALL
+                SELECT id, document_id, 1.0 / (60 + rank) AS score FROM lexical_ranked
+            ),
+            fused AS (
+                SELECT id, document_id, SUM(score) AS score
+                FROM candidates
+                GROUP BY id, document_id
+            ),
+            ranked AS (
+                SELECT id, document_id, score,
+                       ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY score DESC) AS rn
+                FROM fused
+            )
+            SELECT id, document_id, score
+            FROM ranked
+            WHERE rn <= :per_doc
+            ORDER BY score DESC
+            LIMIT :fetch_k
+        """)
+    else:
+        stmt = text("""
+            WITH scored AS (
+                SELECT id, document_id,
+                       embedding <=> CAST(:embedding AS vector) AS dist
+                FROM document_chunks
+                WHERE knowledge_base_id = :kb_id
+            ),
+            ranked AS (
+                SELECT id, document_id, dist,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY document_id ORDER BY dist
+                       ) AS rn
+                FROM scored
+            )
+            SELECT id, document_id, dist
+            FROM ranked
+            WHERE rn <= :per_doc
+              AND dist <= :max_distance
+            ORDER BY dist
+            LIMIT :fetch_k
+        """)
 
-    result = session.execute(
-        stmt,
-        {
-            "kb_id": str(knowledge_base_id),
-            "embedding": str(query_embedding),
-            "per_doc": per_doc,
-            "max_distance": max_distance,
-            "fetch_k": max(top_k * 4, 40),
-        },
-    )
+    result = session.execute(stmt, params)
 
     ranked = [(row[0], row[1]) for row in result]
     chunk_ids = _diversify_chunk_ids(ranked, top_k)

@@ -8,6 +8,7 @@ class DocumentResponse(BaseSchema):
     id: UUID
     workspace_id: UUID
     conversation_id: UUID | None
+    knowledge_base_id: UUID | None
     name: str
     mime_type: str
     size_bytes: int

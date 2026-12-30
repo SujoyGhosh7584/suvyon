@@ -12,7 +12,7 @@ Priority:
 
 from collections.abc import Iterator
 
-from app.ai.providers.base import BaseLLMProvider, LLMMessage, LLMResponse
+from app.ai.providers.base import BaseLLMProvider, LLMMessage, LLMResponse, LLMStreamEvent
 from app.ai.registry import allowed_models, get_available_providers, get_provider
 
 
@@ -175,16 +175,153 @@ def route_stream(
     **kwargs,
 ) -> Iterator[str]:
     """Stream a chat response from the resolved provider."""
-    provider, model = _resolve(
-        provider_name, model_id, tools=bool(kwargs.get("tools")), api_keys=api_keys
-    )
     if metadata is None:
         metadata = {}
-    metadata.update(provider=provider.provider_name, model=model)
-    yield from provider.stream(
-        messages,
-        model,
-        _metadata=metadata,
-        _api_key=(api_keys or {}).get(provider.provider_name),
-        **kwargs,
+    provider_name = provider_name.strip() if provider_name else None
+    model_id = model_id.strip() if model_id else None
+    tools = bool(kwargs.get("tools"))
+
+    if provider_name or model_id:
+        provider, model = _resolve(
+            provider_name, model_id, tools=tools, api_keys=api_keys
+        )
+        metadata.update(
+            provider=provider.provider_name, model=model, routing_model=model
+        )
+        try:
+            yield from provider.stream(
+                messages,
+                model,
+                _metadata=metadata,
+                _api_key=(api_keys or {}).get(provider.provider_name),
+                **kwargs,
+            )
+        except Exception as exc:
+            raise RuntimeError(
+                f"Selected model {provider.provider_name}/{model} failed. "
+                f"No other model was substituted. {exc}"
+            ) from exc
+        return
+
+    available = _available_providers(api_keys)
+    if not available:
+        raise ValueError("No AI provider is configured. Add an API key in Settings.")
+
+    errors: list[str] = []
+    for provider in available:
+        model = _allowed_default_for(provider, tools=tools)
+        if not model:
+            continue
+        metadata.update(
+            provider=provider.provider_name, model=model, routing_model=model
+        )
+        stream = iter(provider.stream(
+            messages,
+            model,
+            _metadata=metadata,
+            _api_key=(api_keys or {}).get(provider.provider_name),
+            **kwargs,
+        ))
+        try:
+            first_chunk = next(stream)
+        except StopIteration:
+            errors.append(f"{provider.provider_name}/{model}: empty response")
+            continue
+        except Exception as exc:
+            errors.append(f"{provider.provider_name}/{model}: {exc}")
+            continue
+        yield first_chunk
+        yield from stream
+        return
+
+    raise RuntimeError("All streaming providers failed. " + " | ".join(errors))
+
+
+def _provider_stream_events(provider, messages, model, api_keys, metadata, kwargs):
+    stream_events = getattr(provider, "stream_events", None)
+    if stream_events is not None:
+        return iter(
+            stream_events(
+                messages,
+                model,
+                _metadata=metadata,
+                _api_key=(api_keys or {}).get(provider.provider_name),
+                **kwargs,
+            )
+        )
+    return iter(
+        LLMStreamEvent(content=chunk)
+        for chunk in provider.stream(
+            messages,
+            model,
+            _metadata=metadata,
+            _api_key=(api_keys or {}).get(provider.provider_name),
+            **kwargs,
+        )
     )
+
+
+def route_stream_events(
+    messages: list[LLMMessage],
+    provider_name: str | None = None,
+    model_id: str | None = None,
+    metadata: dict | None = None,
+    api_keys: dict[str, str] | None = None,
+    **kwargs,
+) -> Iterator[LLMStreamEvent]:
+    """Stream text and complete tool calls, with pre-output auto-provider failover."""
+    if metadata is None:
+        metadata = {}
+    provider_name = provider_name.strip() if provider_name else None
+    model_id = model_id.strip() if model_id else None
+    tools = bool(kwargs.get("tools"))
+
+    if provider_name or model_id:
+        provider, model = _resolve(
+            provider_name, model_id, tools=tools, api_keys=api_keys
+        )
+        metadata.update(
+            provider=provider.provider_name, model=model, routing_model=model
+        )
+        try:
+            yield from _provider_stream_events(
+                provider, messages, model, api_keys, metadata, kwargs
+            )
+        except Exception as exc:
+            raise RuntimeError(
+                f"Selected model {provider.provider_name}/{model} failed. "
+                f"No other model was substituted. {exc}"
+            ) from exc
+        return
+
+    available = _available_providers(api_keys)
+    if not available:
+        raise ValueError("No AI provider is configured. Add an API key in Settings.")
+
+    errors: list[str] = []
+    for provider in available:
+        model = _allowed_default_for(provider, tools=tools)
+        if not model:
+            continue
+        metadata.update(
+            provider=provider.provider_name, model=model, routing_model=model
+        )
+        stream = _provider_stream_events(
+            provider, messages, model, api_keys, metadata, kwargs
+        )
+        try:
+            event = next(stream)
+            while not event.content and not event.tool_calls:
+                event = next(stream)
+        except StopIteration:
+            errors.append(f"{provider.provider_name}/{model}: empty response")
+            continue
+        except Exception as exc:
+            errors.append(f"{provider.provider_name}/{model}: {exc}")
+            continue
+
+        yield event
+        yield from stream
+        return
+
+    raise RuntimeError("All streaming providers failed. " + " | ".join(errors))

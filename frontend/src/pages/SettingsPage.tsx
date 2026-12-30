@@ -4,11 +4,23 @@ import { Trash2 } from "lucide-react";
 import { ThemePicker } from "@/components/ThemePicker";
 import { ApiKeysSettings } from "@/components/ApiKeysSettings";
 import { useAuth } from "@/context/AuthContext";
+import { useTheme } from "@/context/ThemeContext";
 import { getErrorMessage } from "@/lib/api";
 import { authApi, usersApi } from "@/lib/services";
 
 export function SettingsPage() {
   const { user, refreshUser, deleteAccount } = useAuth();
+  const {
+    fontScale,
+    setFontScale,
+    textColor,
+    setTextColor,
+    appearanceReady,
+    appearanceLoading,
+    appearanceSaving,
+    appearanceError,
+    retryAppearance,
+  } = useTheme();
   const navigate = useNavigate();
   const [fullName, setFullName] = useState(user?.full_name || "");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -69,10 +81,71 @@ export function SettingsPage() {
         <div>
           <div className="font-semibold">Appearance</div>
           <p className="mt-1 text-sm text-ink-500">
-            Choose an accent palette. Your preference is saved on this device.
+            Personalize the workspace and message text. Preferences are private to your account and follow you across devices.
+          </p>
+          {appearanceError && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+              <span>{appearanceError}</span>
+              <button type="button" className="btn-quiet !px-3 !py-1.5" onClick={retryAppearance}>
+                Retry
+              </button>
+            </div>
+          )}
+          <p className="mt-2 text-xs text-ink-500" role="status">
+            {appearanceLoading ? "Loading your preferences…" : appearanceSaving ? "Saving your preferences…" : appearanceReady ? "Your preferences are saved to your account." : ""}
           </p>
         </div>
-        <ThemePicker />
+        <fieldset disabled={!appearanceReady || appearanceLoading} className="space-y-5 disabled:opacity-60">
+          <ThemePicker />
+          <div className="appearance-controls">
+            <label>
+              <span className="flex items-center justify-between gap-3">
+                <span className="font-semibold">Interface text size</span>
+                <output>{Math.round(fontScale * 100)}%</output>
+              </span>
+              <input
+                type="range"
+                min="0.85"
+                max="1.3"
+                step="0.05"
+                value={fontScale}
+                onChange={(event) => setFontScale(Number(event.target.value))}
+              />
+              <span className="flex justify-between text-xs text-ink-500">
+                <span>Compact</span><span>Comfortable</span><span>Large</span>
+              </span>
+            </label>
+            <div className="appearance-color-control">
+              <label className="font-semibold" htmlFor="custom-text-color">
+                Text color
+              </label>
+              <div className="mt-2 flex items-center gap-3">
+                <input
+                  id="custom-text-color"
+                  type="color"
+                  value={textColor || "#172033"}
+                  onChange={(event) => setTextColor(event.target.value)}
+                  aria-label="Choose a custom text color"
+                />
+                <span className="text-sm text-ink-500">
+                  {textColor || "Theme default"}
+                </span>
+                {textColor && (
+                  <button
+                    type="button"
+                    className="btn-quiet !px-3 !py-1.5"
+                    onClick={() => setTextColor("")}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+              <p className="mt-2 text-xs text-ink-500">
+                Custom colors can reduce contrast on some surfaces.
+              </p>
+            </div>
+          </div>
+        </fieldset>
       </div>
 
       <ApiKeysSettings />

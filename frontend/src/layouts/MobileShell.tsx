@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Bot, ChevronDown, FileText, Github, LayoutDashboard, MessageSquare, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { BrandOrb } from "@/components/AIBackdrop";
+import { GuestTrialBanner } from "@/components/GuestTrialBanner";
 import { WorkspaceCommandPalette } from "@/components/WorkspaceCommandPalette";
 import { useAuth } from "@/context/AuthContext";
 import { workspacesApi } from "@/lib/services";
@@ -59,8 +60,11 @@ export function MobileShell() {
       </header>}
 
       <main className={cn("relative z-10 min-h-0 flex-1 overflow-hidden shadow-[0_-20px_70px_rgba(0,0,0,.25)]", focusedTask ? "pb-0" : "rounded-t-[16px] pb-[calc(70px+env(safe-area-inset-bottom))]")}>
-        <div className={cn("h-full", immersive ? "overflow-hidden" : "overflow-y-auto px-4 pb-5 pt-4")}>
-          <Outlet />
+        <div className="flex h-full min-h-0 flex-col">
+          <GuestTrialBanner compact />
+          <div className={cn("min-h-0 flex-1", immersive ? "overflow-hidden" : "overflow-y-auto px-4 pb-5 pt-4")}>
+            <Outlet />
+          </div>
         </div>
       </main>
 

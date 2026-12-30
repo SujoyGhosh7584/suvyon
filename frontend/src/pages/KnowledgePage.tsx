@@ -1,7 +1,7 @@
 import { FormEvent, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, FileText, FileUp, Plus, Search, Trash2, UploadCloud } from "lucide-react";
+import { CheckCircle2, FileText, FileUp, Plus, RotateCw, Search, Trash2, UploadCloud } from "lucide-react";
 import { getErrorMessage } from "@/lib/api";
 import { documentsApi, knowledgeApi } from "@/lib/services";
 import { formatBytes } from "@/lib/utils";
@@ -25,6 +25,10 @@ export function KnowledgePage() {
   const { data: documents = [], isLoading: docsLoading } = useQuery({
     queryKey: ["documents", workspaceId],
     queryFn: () => documentsApi.list(workspaceId),
+    refetchInterval: (query) =>
+      query.state.data?.some((document) => ["pending", "processing"].includes(document.status))
+        ? 1500
+        : false,
   });
   const filteredDocuments = useMemo(
     () => documents.filter((document) => document.name.toLowerCase().includes(search.toLowerCase())),
@@ -70,6 +74,15 @@ export function KnowledgePage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["documents", workspaceId] });
     },
+  });
+
+  const retryDoc = useMutation({
+    mutationFn: (id: string) => documentsApi.retry(workspaceId, id),
+    onSuccess: () => {
+      setError("");
+      queryClient.invalidateQueries({ queryKey: ["documents", workspaceId] });
+    },
+    onError: (err) => setError(getErrorMessage(err)),
   });
 
   function onCreateKb(e: FormEvent) {
@@ -220,15 +233,24 @@ export function KnowledgePage() {
                   <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800"><FileText size={17} /></span>
                   <div className="min-w-0">
                   <div className="truncate font-medium text-ink-950">{doc.name}</div>
-                  <div className="text-xs text-ink-400">
+                  <div className={`text-xs ${doc.status === "failed" ? "text-red-600" : "text-ink-400"}`}>
                     {doc.status} · {formatBytes(doc.size_bytes)}
                     {doc.chunk_count != null ? ` · ${doc.chunk_count} chunks` : ""}
                   </div>
                   {doc.error_message && (
                     <div className="text-xs text-red-600">{doc.error_message}</div>
                   )}
+                  {doc.status === "pending" && <div role="status" className="text-xs text-amber-700">Queued for processing…</div>}
+                  {doc.status === "processing" && <div role="status" className="text-xs text-amber-700">Extracting and indexing…</div>}
                   </div>
                 </div>
+                {doc.status === "failed" && <button
+                  type="button"
+                  className="btn-outline mr-1 px-2 py-2 text-xs"
+                  disabled={retryDoc.isPending}
+                  onClick={() => retryDoc.mutate(doc.id)}
+                  aria-label={`Retry processing ${doc.name}`}
+                ><RotateCw size={14} /></button>}
                 <button
                   type="button"
                   className="btn-quiet px-2 py-2"

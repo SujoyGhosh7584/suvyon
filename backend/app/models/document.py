@@ -45,6 +45,13 @@ class Document(Base, BaseModel):
         index=True,
     )
 
+    knowledge_base_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+
     name: Mapped[str] = mapped_column(String(500), nullable=False)
 
     file_path: Mapped[str] = mapped_column(String(2048), nullable=False)

@@ -1,7 +1,9 @@
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, String
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.base import Base
@@ -46,7 +48,23 @@ class User(Base, BaseModel):
 
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
+    email_verification_required: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    is_guest: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    guest_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    guest_last_active_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    guest_ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     # ------------------------------------------------------------------
     # Relationships

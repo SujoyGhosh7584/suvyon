@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 from typing import Literal
 
@@ -14,6 +15,7 @@ class UserBase(BaseSchema):
 
 class UserCreate(UserBase):
     password: str = Field(..., min_length=8, max_length=128)
+    email_verification_required: bool = False
 
 
 class UserUpdateProfile(BaseSchema):
@@ -31,4 +33,7 @@ class UserResponse(UserBase):
     avatar_url: str | None
     is_active: bool
     is_verified: bool
+    email_verification_required: bool
     is_superuser: bool
+    is_guest: bool
+    guest_expires_at: datetime | None

@@ -6,7 +6,10 @@ export type User = {
   avatar_url: string | null;
   is_active: boolean;
   is_verified: boolean;
+  email_verification_required: boolean;
   is_superuser: boolean;
+  is_guest: boolean;
+  guest_expires_at: string | null;
 };
 
 export type TokenResponse = {
@@ -88,6 +91,7 @@ export type Document = {
   id: string;
   workspace_id: string;
   conversation_id: string | null;
+  knowledge_base_id: string | null;
   name: string;
   mime_type: string;
   size_bytes: number;
