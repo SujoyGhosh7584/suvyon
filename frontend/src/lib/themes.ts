@@ -1,16 +1,20 @@
-export const THEME_STORAGE_KEY = "suvyon_theme";
-
 export const THEMES = [
   { id: "midnight", label: "Midnight", hint: "Deep indigo night" },
   { id: "dawn", label: "Dawn", hint: "Soft lavender light" },
   { id: "ocean", label: "Ocean", hint: "Teal and cyan" },
   { id: "forest", label: "Forest", hint: "Moss and pine" },
   { id: "ember", label: "Ember", hint: "Warm amber glow" },
+  { id: "aurora", label: "Aurora", hint: "Arctic blue and violet" },
+  { id: "orchid", label: "Orchid", hint: "Electric lilac and rose" },
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]["id"];
 
 export const DEFAULT_THEME: ThemeId = "midnight";
+
+export function normalizeFontScale(value: number): number {
+  return Math.min(1.3, Math.max(0.85, Math.round(value * 20) / 20));
+}
 
 export function isThemeId(value: string | null): value is ThemeId {
   return THEMES.some((theme) => theme.id === value);
@@ -25,12 +29,13 @@ export function applyTheme(theme: ThemeId) {
   );
 }
 
-export function readStoredTheme(): ThemeId {
-  try {
-    const stored = localStorage.getItem(THEME_STORAGE_KEY);
-    if (isThemeId(stored)) return stored;
-  } catch {
-    /* private mode */
+export function applyAppearance(fontScale: number, textColor: string) {
+  document.documentElement.style.fontSize = `${normalizeFontScale(fontScale) * 100}%`;
+  if (textColor) {
+    document.documentElement.dataset.customTextColor = "true";
+    document.documentElement.style.setProperty("--user-text-color", textColor);
+  } else {
+    delete document.documentElement.dataset.customTextColor;
+    document.documentElement.style.removeProperty("--user-text-color");
   }
-  return DEFAULT_THEME;
 }

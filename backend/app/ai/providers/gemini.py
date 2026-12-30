@@ -4,7 +4,13 @@ from collections.abc import Iterator
 
 import httpx
 
-from app.ai.providers.base import BaseLLMProvider, LLMMessage, LLMResponse, ModelInfo
+from app.ai.providers.base import (
+    BaseLLMProvider,
+    LLMMessage,
+    LLMResponse,
+    LLMStreamEvent,
+    ModelInfo,
+)
 from app.core.config import settings
 
 _GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -274,11 +280,14 @@ class GeminiProvider(BaseLLMProvider):
             tool_calls=tool_calls,
         )
 
-    def stream(self, messages: list[LLMMessage], model: str, **kwargs) -> Iterator[str]:
+    def stream_events(
+        self, messages: list[LLMMessage], model: str, **kwargs
+    ) -> Iterator[LLMStreamEvent]:
         metadata = kwargs.pop("_metadata", None)
         api_key = kwargs.pop("_api_key", None)
         system_prompt, contents = _to_gemini_messages(messages)
         payload = self._build_payload(contents, system_prompt, **kwargs)
+        tool_calls: dict[str, dict] = {}
 
         with httpx.Client(timeout=120) as client:
             with client.stream(
@@ -318,9 +327,19 @@ class GeminiProvider(BaseLLMProvider):
                         )
                         text = _extract_text(parts)
                         if text:
-                            yield text
+                            yield LLMStreamEvent(content=text)
+                        for call in _parse_tool_calls(parts) or []:
+                            existing = tool_calls.setdefault(call["id"], call)
+                            existing["arguments"].update(call["arguments"])
                     except (json.JSONDecodeError, IndexError, KeyError):
                         continue
+        if tool_calls:
+            yield LLMStreamEvent(tool_calls=list(tool_calls.values()))
+
+    def stream(self, messages: list[LLMMessage], model: str, **kwargs) -> Iterator[str]:
+        for event in self.stream_events(messages, model, **kwargs):
+            if event.content:
+                yield event.content
 
     def list_models(self) -> list[ModelInfo]:
         return _MODELS

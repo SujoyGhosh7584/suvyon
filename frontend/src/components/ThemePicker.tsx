@@ -6,7 +6,7 @@ export function ThemePicker({ compact = false }: { compact?: boolean }) {
   const { theme, setTheme } = useTheme();
 
   return (
-    <div className={cn("grid gap-2", compact ? "grid-cols-5" : "theme-options")}>
+    <div className={cn("grid gap-2", compact ? "grid-cols-7" : "theme-options")}>
       {THEMES.map((item) => (
         <button
           key={item.id}

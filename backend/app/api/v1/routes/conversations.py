@@ -1,3 +1,4 @@
+import json
 from typing import Annotated
 from uuid import UUID
 
@@ -314,6 +315,7 @@ def stream_message(
     chat_service.use_user_api_keys(current_user.id)
 
     def event_stream():
+        yield 'event: status\ndata: {"message":"Preparing your response…"}\n\n'
         try:
             for chunk in chat_service.stream_message(
                 conversation=conversation,
@@ -322,10 +324,13 @@ def stream_message(
                 knowledge_base_id=request.knowledge_base_id,
                 knowledge_base_ids=request.knowledge_base_ids,
             ):
-                yield f"data: {chunk}\n\n"
-            yield "data: [DONE]\n\n"
+                yield f"event: token\ndata: {json.dumps({'content': chunk})}\n\n"
+            yield "event: done\ndata: {}\n\n"
         except Exception as exc:
-            yield f"data: Error: {str(exc)}\n\n"
-            yield "data: [DONE]\n\n"
+            yield f"event: error\ndata: {json.dumps({'message': str(exc)})}\n\n"
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

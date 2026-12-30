@@ -10,6 +10,7 @@ import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
 import { GitHubProjectsPage } from "@/pages/GitHubProjectsPage";
 import { LandingPage } from "@/pages/LandingPage";
 import { LoginPage } from "@/pages/LoginPage";
+import { GuestTrialPage } from "@/pages/GuestTrialPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { OAuthCallbackPage } from "@/pages/OAuthCallbackPage";
 import { RegisterPage } from "@/pages/RegisterPage";
@@ -31,6 +32,7 @@ export default function App() {
       <Route path="/" element={<Adaptive mobile={MobileLandingPage} desktop={LandingPage} />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/try" element={<GuestTrialPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/oauth/callback" element={<OAuthCallbackPage />} />

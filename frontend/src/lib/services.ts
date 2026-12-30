@@ -1,4 +1,4 @@
-import { api } from "@/lib/api";
+import { api, apiUrl, authenticatedFetch } from "@/lib/api";
 import type {
   Agent,
   Conversation,
@@ -22,8 +22,16 @@ import type {
 } from "@/types/api";
 
 export const authApi = {
-  register: (payload: { full_name: string; email: string; password: string }) =>
+  register: (payload: {
+    full_name: string;
+    email: string;
+    password: string;
+    email_verification_required: boolean;
+  }) =>
     api.post<User>("/auth/register", payload).then((r) => r.data),
+  guestTrial: () => api.post<TokenResponse>("/auth/guest").then((r) => r.data),
+  endGuestTrial: () => api.post("/auth/guest/end"),
+  guestHeartbeat: () => api.post("/auth/guest/heartbeat"),
   login: async (email: string, password: string) => {
     const body = new URLSearchParams();
     body.set("username", email);
@@ -54,7 +62,21 @@ export const usersApi = {
   me: () => api.get<User>("/users/me").then((r) => r.data),
   updateMe: (payload: { full_name?: string; avatar_url?: string }) =>
     api.patch<User>("/users/me", payload).then((r) => r.data),
+  appearance: () =>
+    api
+      .get<UserAppearanceSettings>("/users/me/settings/appearance")
+      .then((r) => r.data),
+  updateAppearance: (payload: Partial<UserAppearanceSettings>) =>
+    api
+      .patch<UserAppearanceSettings>("/users/me/settings/appearance", payload)
+      .then((r) => r.data),
   deleteMe: () => api.delete("/users/me", { data: { confirmation: "DELETE" } }),
+};
+
+export type UserAppearanceSettings = {
+  theme: string;
+  font_scale: number;
+  text_color: string | null;
 };
 
 export const apiKeysApi = {
@@ -160,6 +182,73 @@ export const conversationsApi = {
         payload,
       )
       .then((r) => r.data),
+  streamMessage: async (
+    workspaceId: string,
+    conversationId: string,
+    payload: {
+      content: string;
+      provider?: string | null;
+      model?: string | null;
+      knowledge_base_id?: string | null;
+      knowledge_base_ids?: string[] | null;
+      mode?: string | null;
+    },
+    onToken: (content: string) => void,
+    onStatus: (message: string) => void,
+  ) => {
+    const response = await authenticatedFetch(
+      apiUrl(`/workspaces/${workspaceId}/conversations/${conversationId}/messages/stream`),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    );
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new Error(body?.detail || `The chat request failed (${response.status}).`);
+    }
+    if (!response.body) throw new Error("The server did not provide a response stream.");
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finished = false;
+
+    while (!finished) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      buffer = buffer.replace(/\r\n/g, "\n");
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary !== -1) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        let eventName = "message";
+        const data: string[] = [];
+        for (const line of frame.split("\n")) {
+          if (line.startsWith("event:")) eventName = line.slice(6).trim();
+          else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+        }
+        const payloadText = data.join("\n");
+        if (eventName === "token") {
+          const event = JSON.parse(payloadText) as { content: string };
+          onToken(event.content);
+        } else if (eventName === "status") {
+          const event = JSON.parse(payloadText) as { message: string };
+          onStatus(event.message);
+        } else if (eventName === "error") {
+          const event = JSON.parse(payloadText) as { message: string };
+          throw new Error(event.message);
+        } else if (eventName === "done") {
+          finished = true;
+          break;
+        }
+        boundary = buffer.indexOf("\n\n");
+      }
+      if (done) break;
+    }
+    if (!finished) throw new Error("The response stream ended before the answer was complete.");
+  },
 };
 
 export const agentsApi = {
@@ -281,6 +370,8 @@ export const documentsApi = {
   },
   remove: (workspaceId: string, documentId: string) =>
     api.delete(`/workspaces/${workspaceId}/documents/${documentId}`),
+  retry: (workspaceId: string, documentId: string) =>
+    api.post<Document>(`/workspaces/${workspaceId}/documents/${documentId}/retry`).then((r) => r.data),
 };
 
 export const modelsApi = {

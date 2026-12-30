@@ -6,7 +6,13 @@ from typing import Callable
 
 import httpx
 
-from app.ai.providers.base import BaseLLMProvider, LLMMessage, LLMResponse, ModelInfo
+from app.ai.providers.base import (
+    BaseLLMProvider,
+    LLMMessage,
+    LLMResponse,
+    LLMStreamEvent,
+    ModelInfo,
+)
 
 
 class OpenAICompatibleProvider(BaseLLMProvider):
@@ -98,9 +104,12 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                            completion_tokens=usage.get("completion_tokens"),
                            tool_calls=self._tool_calls(message))
 
-    def stream(self, messages: list[LLMMessage], model: str, **kwargs) -> Iterator[str]:
+    def stream_events(
+        self, messages: list[LLMMessage], model: str, **kwargs
+    ) -> Iterator[LLMStreamEvent]:
         metadata = kwargs.pop("_metadata", None)
         api_key = kwargs.pop("_api_key", None)
+        tool_call_deltas: dict[int, dict] = {}
         with httpx.Client(timeout=120) as client:
             with client.stream("POST", f"{self._base_url}/chat/completions",
                                headers=self._headers(api_key),
@@ -113,11 +122,34 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                         chunk = json.loads(line[6:])
                         if metadata is not None and chunk.get("model"):
                             metadata["model"] = chunk["model"]
-                        content = chunk["choices"][0]["delta"].get("content") or ""
+                        delta = chunk["choices"][0]["delta"]
+                        content = delta.get("content") or ""
                         if content:
-                            yield content
+                            yield LLMStreamEvent(content=content)
+                        for item in delta.get("tool_calls") or []:
+                            index = item.get("index", 0)
+                            call = tool_call_deltas.setdefault(index, {
+                                "id": "",
+                                "type": "function",
+                                "function": {"name": "", "arguments": ""},
+                            })
+                            call["id"] = item.get("id") or call["id"]
+                            function = item.get("function") or {}
+                            call["function"]["name"] += function.get("name") or ""
+                            call["function"]["arguments"] += function.get("arguments") or ""
                     except (json.JSONDecodeError, KeyError, IndexError, TypeError):
                         continue
+        if tool_call_deltas:
+            calls = self._tool_calls(
+                {"tool_calls": [tool_call_deltas[index] for index in sorted(tool_call_deltas)]}
+            )
+            if calls:
+                yield LLMStreamEvent(tool_calls=calls)
+
+    def stream(self, messages: list[LLMMessage], model: str, **kwargs) -> Iterator[str]:
+        for event in self.stream_events(messages, model, **kwargs):
+            if event.content:
+                yield event.content
 
     def list_models(self) -> list[ModelInfo]:
         return self._models

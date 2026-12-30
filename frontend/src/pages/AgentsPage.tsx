@@ -18,7 +18,7 @@ export function AgentsPage() {
   const queryClient = useQueryClient();
 
   const [showCreate, setShowCreate] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [templateId, setTemplateId] = useState<(typeof AGENT_TEMPLATES)[number]["id"]>("interview");
   const [name, setName] = useState<string>(AGENT_TEMPLATES[0].name);
@@ -217,8 +217,8 @@ export function AgentsPage() {
   }
 
   return (
-    <div className={cn("flex h-full min-h-0 text-slate-950 transition-[gap] duration-300", isSidebarCollapsed ? "gap-0" : "gap-3")}>
-      <aside className={cn("flex shrink-0 flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition-all duration-300", isSidebarCollapsed ? "w-0 -translate-x-4 border-0 opacity-0" : "w-72 translate-x-0 opacity-100")}>
+    <div className={cn("agent-workbench flex h-full min-h-0 text-slate-950 transition-[gap] duration-300", isSidebarCollapsed ? "gap-0" : "gap-3")}>
+      <aside className={cn("agent-list-sidebar flex shrink-0 flex-col overflow-hidden rounded-3xl border border-slate-200 shadow-sm transition-all duration-300", isSidebarCollapsed ? "w-0 -translate-x-4 border-0 opacity-0" : "w-72 translate-x-0 opacity-100")}>
         <div className="flex items-center justify-between border-b border-slate-200 p-4">
           <div className="flex min-w-0 items-center gap-2"><button type="button" className="sidebar-toggle" onClick={() => setIsSidebarCollapsed(true)} title="Close agent list" aria-label="Close agent list"><Menu size={18} /></button><div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-[.18em] text-indigo-600">Your AI team</p><div className="truncate font-display font-bold text-slate-950">Agent missions</div></div></div>
           <button
@@ -270,7 +270,7 @@ export function AgentsPage() {
         </div>
       </aside>
 
-      <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+      <section className="agent-panel relative flex min-w-0 flex-1 flex-col overflow-hidden">
         {isSidebarCollapsed && <button type="button" className="sidebar-toggle absolute left-3 top-3 z-30" onClick={() => setIsSidebarCollapsed(false)} title="Open agent list" aria-label="Open agent list"><Menu size={18} /></button>}
         {showCreate ? (
           <div className={cn("overflow-y-auto p-6", isSidebarCollapsed && "pt-16")}>
@@ -450,7 +450,7 @@ export function AgentsPage() {
           </div>
         ) : (
           <>
-            <div className={cn("border-b border-white/70 bg-white/55 p-4 backdrop-blur-xl", isSidebarCollapsed && "pl-16")}>
+            <div className={cn("chat-panel-header border-b p-4 backdrop-blur-xl", isSidebarCollapsed && "pl-16")}>
               <div className="flex items-center gap-2">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-600 text-white">
                   <Bot size={16} />
@@ -479,14 +479,14 @@ export function AgentsPage() {
                 </button>
               </div>
             </div>
-            <div className="chat-transcript flex-1 space-y-4 overflow-y-auto bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.11),transparent_42%)] p-5">
+            <div className="chat-transcript flex-1 space-y-5 overflow-y-auto p-5">
               {notice && (
                 <div className="mx-auto flex max-w-3xl items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
                   <ShieldCheck size={17} /> {notice}
                 </div>
               )}
               {history.length === 0 && !running && (
-                <div className="mx-auto max-w-2xl rounded-[2rem] border border-white/80 bg-white/85 p-6 text-center shadow-sm">
+                <div className="chat-empty-state mx-auto max-w-2xl rounded-[2rem] border p-6 text-center shadow-sm">
                   <Bot className="mx-auto text-accent" size={30} />
                   <h3 className="mt-3 font-display text-xl font-bold">Start a mission</h3>
                   <p className="mt-2 text-sm text-ink-500">
@@ -508,7 +508,7 @@ export function AgentsPage() {
                     "message-bubble rounded-2xl px-4 py-3 text-sm leading-relaxed",
                     item.role === "user"
                       ? "message-bubble-user ml-auto bg-teal-800 text-white"
-                      : "message-bubble-assistant bg-white text-ink-900 shadow-sm ring-1 ring-teal-100",
+                      : "message-bubble-assistant text-ink-900",
                   )}
                 >
                   {item.role === "assistant" ? (
@@ -521,7 +521,7 @@ export function AgentsPage() {
               <AgentActivity execution={execution} models={models} />
               <div ref={bottomRef} />
             </div>
-            <form onSubmit={runAgent} className="border-t border-teal-100 bg-white/80 p-4">
+            <form onSubmit={runAgent} className="chat-composer border-t p-4">
               {error && (
                 <div className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
                   {error}

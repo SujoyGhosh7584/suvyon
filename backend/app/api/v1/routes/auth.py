@@ -1,13 +1,17 @@
+import hashlib
+import hmac
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 
-from app.api.dependencies import get_auth_service, get_otp_service
-from app.api.security import get_current_active_user, oauth2_scheme
+from app.api.dependencies import get_auth_service, get_otp_service, get_user_repository
+from app.api.security import get_current_active_user, get_current_user, oauth2_scheme
 from app.models.user import User
+from app.repositories.user_repository import UserRepository
 from app.schemas.auth import (
     ChangePasswordRequest,
     EmailRequest,
@@ -26,6 +30,7 @@ from app.core.config import settings
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 oauth_service = OAuthService()
+GUEST_TRIAL_LIMIT_PER_IP = 50
 
 
 @router.get("/oauth/providers")
@@ -102,8 +107,59 @@ def register(
         full_name=request.full_name,
         email=request.email,
         password=request.password,
+        email_verification_required=request.email_verification_required,
     )
     return UserResponse.model_validate(user)
+
+
+@router.post("/guest", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+def start_guest_trial(
+    request: Request,
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    user_repository: Annotated[UserRepository, Depends(get_user_repository)],
+) -> TokenResponse:
+    client_ip = request.client.host if request.client else "unknown"
+    ip_hash = hmac.new(
+        settings.SECRET_KEY.encode(),
+        client_ip.encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    if user_repository.count_recent_guest_trials(ip_hash, since) >= GUEST_TRIAL_LIMIT_PER_IP:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                "The guest trial limit for this network has been reached. "
+                "Try again later or create an account."
+            ),
+        )
+    return auth_service.create_guest_trial(ip_hash=ip_hash)
+
+
+@router.post("/guest/end", status_code=status.HTTP_204_NO_CONTENT)
+def end_guest_trial(
+    current_user: Annotated[User, Depends(get_current_user)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+) -> None:
+    if not current_user.is_guest:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only guest sessions can be ended this way.",
+        )
+    auth_service.end_guest_trial(current_user)
+
+
+@router.post("/guest/heartbeat", status_code=status.HTTP_204_NO_CONTENT)
+def guest_trial_heartbeat(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+) -> None:
+    if not current_user.is_guest:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only guest sessions can send a heartbeat.",
+        )
+    auth_service.touch_guest_session(current_user)
 
 
 @router.post("/login", response_model=TokenResponse)

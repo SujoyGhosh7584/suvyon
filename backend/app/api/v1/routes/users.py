@@ -2,11 +2,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from app.api.dependencies import get_github_service, get_user_service
+from app.api.dependencies import (
+    get_github_service,
+    get_user_service,
+    get_user_settings_service,
+)
 from app.api.security import get_current_active_user
 from app.models.user import User
 from app.schemas.user import DeleteAccountRequest, UserResponse, UserUpdateProfile
+from app.schemas.user_settings import UserAppearanceResponse, UserAppearanceUpdate
 from app.services.user_service import UserService
+from app.services.user_settings_service import UserSettingsService
 from app.services.github_service import GitHubService
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -27,6 +33,27 @@ def update_profile(
 ) -> UserResponse:
     user = user_service.update_profile(user=current_user, data=request)
     return UserResponse.model_validate(user)
+
+
+@router.get("/me/settings/appearance", response_model=UserAppearanceResponse)
+def get_appearance_settings(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    settings_service: Annotated[
+        UserSettingsService, Depends(get_user_settings_service)
+    ],
+) -> UserAppearanceResponse:
+    return settings_service.get_appearance(current_user.id)
+
+
+@router.patch("/me/settings/appearance", response_model=UserAppearanceResponse)
+def update_appearance_settings(
+    request: UserAppearanceUpdate,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    settings_service: Annotated[
+        UserSettingsService, Depends(get_user_settings_service)
+    ],
+) -> UserAppearanceResponse:
+    return settings_service.update_appearance(current_user.id, request)
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)

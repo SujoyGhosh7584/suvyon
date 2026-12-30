@@ -170,8 +170,8 @@ export function MobileAgentsPage() {
 
   if (showCreate) {
     return (
-      <div className="page-enter flex h-full flex-col bg-white/65 backdrop-blur-xl">
-        <div className="flex items-center gap-2 border-b border-rose-100 px-3 py-2.5">
+      <div className="agent-workbench page-enter flex h-full flex-col">
+        <div className="chat-panel-header flex items-center gap-2 border-b px-3 py-2.5">
           <button type="button" className="rounded-xl p-2" onClick={() => setShowCreate(false)}>
             <ArrowLeft size={20} />
           </button>
@@ -279,7 +279,7 @@ export function MobileAgentsPage() {
 
   if (!agentId) {
     return (
-      <div className="relative flex h-full flex-col px-4 pb-4 pt-1">
+      <div className="agent-workbench relative flex h-full flex-col px-4 pb-4 pt-1">
         <div className="mb-4 pt-4 text-left">
 
           <h1 className="mt-2 font-display text-2xl font-extrabold">Your agents</h1>
@@ -332,8 +332,8 @@ export function MobileAgentsPage() {
   }
 
   return (
-    <div className="page-enter flex h-full flex-col bg-white/65 backdrop-blur-xl">
-      <div className="flex items-center gap-2 border-b border-white/70 bg-white/60 px-3 py-2.5 backdrop-blur-xl">
+    <div className="agent-workbench page-enter flex h-full flex-col">
+      <div className="chat-panel-header flex items-center gap-2 border-b px-3 py-2.5 backdrop-blur-xl">
         <button
           type="button"
           className="rounded-xl p-2"
@@ -376,7 +376,7 @@ export function MobileAgentsPage() {
               "message-bubble rounded-[1.35rem] px-3.5 py-2.5 text-sm leading-relaxed",
               item.role === "user"
                 ? "message-bubble-user ml-auto rounded-br-md bg-rose-500 text-white"
-                : "message-bubble-assistant rounded-bl-md bg-white text-ink-900 shadow-sm ring-1 ring-rose-100",
+                : "message-bubble-assistant rounded-bl-md text-ink-900",
             )}
           >
             {item.role === "assistant" ? <MessageContent content={item.content} /> : item.content}
@@ -385,7 +385,7 @@ export function MobileAgentsPage() {
         <AgentActivity execution={execution} models={models} />
         <div ref={bottomRef} />
       </div>
-      <form onSubmit={runAgent} className="border-t border-white/70 bg-white/70 px-3 py-2.5 backdrop-blur-xl">
+      <form onSubmit={runAgent} className="chat-composer border-t px-3 py-2.5 backdrop-blur-xl">
         {error && (
           <div className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>
         )}

@@ -5,6 +5,7 @@ Orchestrates the full document processing flow:
 parse → chunk → embed → store
 """
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -33,6 +34,8 @@ def process_document(
     document.status = DocumentStatus.PROCESSING.value
 
     try:
+        session.commit()
+
         # 1. Parse
         text = parse(document.file_path, document.mime_type)
 
@@ -53,6 +56,8 @@ def process_document(
         texts = [c.content for c in chunks]
 
         for i in range(0, len(texts), EMBED_BATCH_SIZE):
+            document.updated_at = datetime.now(timezone.utc)
+            session.commit()
             batch = texts[i:i + EMBED_BATCH_SIZE]
             all_embeddings.extend(embed_texts(batch, task_type="RETRIEVAL_DOCUMENT"))
 

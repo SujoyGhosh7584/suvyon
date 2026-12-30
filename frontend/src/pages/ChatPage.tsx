@@ -30,6 +30,7 @@ export function ChatPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const bottomRef = useRef<HTMLDivElement>(null);
+  const streamTargetRef = useRef<string | null>(conversationId || null);
 
   const [content, setContent] = useState("");
   const [provider, setProvider] = useState("");
@@ -38,8 +39,10 @@ export function ChatPage() {
   const [knowledgeBaseIds, setKnowledgeBaseIds] = useState<string[] | null>(null);
   const [error, setError] = useState("");
   const [optimistic, setOptimistic] = useState<Message[]>([]);
+  const [streamedContent, setStreamedContent] = useState("");
+  const [streamStatus, setStreamStatus] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
   const [showControls, setShowControls] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -75,19 +78,27 @@ export function ChatPage() {
   const providerModels = models.filter((m) => !provider || m.provider === provider);
 
   useEffect(() => {
+    streamTargetRef.current = conversationId || null;
     setOptimistic([]);
     setKnowledgeBaseIds(null);
+    setStreamedContent("");
+    setStreamStatus("");
   }, [conversationId]);
 
   useEffect(() => {
     if (!conversationId || !activeConversation) return;
     setProvider(activeConversation.provider || "");
     setModel(activeConversation.model || "");
-  }, [conversationId, activeConversation?.id]);
+  }, [
+    conversationId,
+    activeConversation?.id,
+    activeConversation?.provider,
+    activeConversation?.model,
+  ]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, optimistic]);
+  }, [messages, optimistic, streamedContent]);
 
   const createConversation = useMutation({
     mutationFn: () =>
@@ -120,6 +131,8 @@ export function ChatPage() {
       const text = content.trim();
       if (!text) throw new Error("Message cannot be empty.");
       setContent("");
+      setStreamedContent("");
+      setStreamStatus("Preparing your response…");
       setOptimistic((prev) => [
         ...prev,
         {
@@ -134,16 +147,24 @@ export function ChatPage() {
           is_edited: false,
         },
       ]);
-      return conversationsApi.sendMessage(workspaceId, conversationId, {
+      return conversationsApi.streamMessage(workspaceId, conversationId, {
         content: text,
         provider: provider || null,
         model: model || null,
         knowledge_base_ids: knowledgeBaseIds,
         mode: mode === "auto" ? null : mode,
+      }, (chunk) => {
+        if (streamTargetRef.current === conversationId) {
+          setStreamedContent((current) => current + chunk);
+        }
+      }, (status) => {
+        if (streamTargetRef.current === conversationId) setStreamStatus(status);
       });
     },
     onSuccess: () => {
       setOptimistic([]);
+      setStreamedContent("");
+      setStreamStatus("");
       queryClient.invalidateQueries({
         queryKey: ["messages", workspaceId, conversationId],
       });
@@ -153,6 +174,8 @@ export function ChatPage() {
     },
     onError: (err) => {
       setOptimistic([]);
+      setStreamedContent("");
+      setStreamStatus("");
       setError(getErrorMessage(err));
     },
   });
@@ -196,14 +219,37 @@ export function ChatPage() {
       if (!text) return;
       setContent("");
       setIsSending(true);
+      streamTargetRef.current = created.id;
+      setStreamedContent("");
+      setStreamStatus("Preparing your response…");
       try {
-        await conversationsApi.sendMessage(workspaceId, created.id, {
+        setOptimistic([{
+          id: `temp-${Date.now()}`,
+          conversation_id: created.id,
+          role: "user",
+          content: text,
+          provider: null,
+          model: null,
+          prompt_tokens: null,
+          completion_tokens: null,
+          is_edited: false,
+        }]);
+        await conversationsApi.streamMessage(workspaceId, created.id, {
           content: text,
           provider: provider || null,
           model: model || null,
           knowledge_base_ids: knowledgeBaseIds,
           mode: mode === "auto" ? null : mode,
+        }, (chunk) => {
+          if (streamTargetRef.current === created.id) {
+            setStreamedContent((current) => current + chunk);
+          }
+        }, (status) => {
+          if (streamTargetRef.current === created.id) setStreamStatus(status);
         });
+        setOptimistic([]);
+        setStreamedContent("");
+        setStreamStatus("");
         queryClient.invalidateQueries({
           queryKey: ["messages", workspaceId, created.id],
         });
@@ -211,6 +257,9 @@ export function ChatPage() {
           queryKey: ["conversations", workspaceId],
         });
       } catch (err) {
+        setOptimistic([]);
+        setStreamedContent("");
+        setStreamStatus("");
         setError(getErrorMessage(err));
       } finally {
         setIsSending(false);
@@ -221,10 +270,10 @@ export function ChatPage() {
   }
 
   return (
-    <div className={cn("flex h-full min-h-0 text-slate-950 transition-[gap] duration-300", isSidebarCollapsed ? "gap-0" : "gap-3")}>
+    <div className={cn("chat-workbench flex h-full min-h-0 text-slate-950 transition-[gap] duration-300", isSidebarCollapsed ? "gap-0" : "gap-3")}>
       <aside
         className={cn(
-          "relative flex shrink-0 flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white text-slate-950 shadow-sm transition-all duration-300",
+          "chat-history-sidebar relative flex shrink-0 flex-col overflow-hidden rounded-3xl border border-slate-200 text-slate-950 shadow-sm transition-all duration-300",
           isSidebarCollapsed ? "w-0 -translate-x-4 border-0 opacity-0" : "w-72 translate-x-0 opacity-100",
         )}
       >
@@ -324,9 +373,8 @@ export function ChatPage() {
         </div>
       </aside>
 
-      <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        {activeConversation && <ConversationUniverses key={activeConversation.id} workspaceId={workspaceId} conversation={activeConversation} conversations={conversations} messages={messages} provider={provider} model={model} disabled={messagesLoading || sendMessage.isPending || isSending} />}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/70 bg-white/55 p-3 backdrop-blur-xl md:px-4">
+      <section className="chat-panel flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="chat-panel-header flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 backdrop-blur-xl md:px-4">
           <div className="flex items-center gap-2">
             {isSidebarCollapsed && <button type="button" className="sidebar-toggle" onClick={() => setIsSidebarCollapsed(false)} title="Open chat history" aria-label="Open chat history"><Menu size={18} /></button>}
             {activeConversation && editingId !== activeConversation.id ? (
@@ -376,10 +424,12 @@ export function ChatPage() {
             ) : null}
           </div>
 
-          <div className="relative flex flex-wrap items-center justify-end gap-2">
+          <div className="relative flex min-w-0 flex-wrap items-center justify-end gap-2">
+            {activeConversation && <ConversationUniverses key={activeConversation.id} workspaceId={workspaceId} conversation={activeConversation} conversations={conversations} messages={messages} provider={provider} model={model} disabled={messagesLoading || sendMessage.isPending || isSending} />}
             <button type="button" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50" onClick={() => setShowControls((value) => !value)}>
               <SlidersHorizontal size={14} /> {mode === "auto" ? "Auto intelligence" : mode === "rag" ? "Knowledge mode" : mode === "web" ? "Web mode" : "General chat"}
             </button>
+            {conversationId && <button type="button" className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50" onClick={() => createConversation.mutate()} title="New chat" aria-label="New chat"><Plus size={16} /></button>}
             {showControls && <div className="absolute right-0 top-full z-20 mt-2 grid w-[290px] gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl">
             <select
               className="input max-w-[150px] text-xs py-1.5"
@@ -437,7 +487,7 @@ export function ChatPage() {
           </div>
         </div>
 
-        <div className="chat-transcript flex-1 space-y-4 overflow-y-auto bg-[radial-gradient(circle_at_70%_0%,rgba(124,58,237,.09),transparent_42%)] p-5">
+        <div className="chat-transcript flex-1 space-y-5 overflow-y-auto p-5">
           {!conversationId && (
             <div className="flex h-full items-center justify-center">
               <div className="max-w-2xl text-center">
@@ -471,7 +521,7 @@ export function ChatPage() {
                 "message-bubble rounded-2xl px-4 py-3 text-sm leading-relaxed",
                 m.role === "user"
                   ? "message-bubble-user ml-auto bg-violet-600 text-white"
-                  : "message-bubble-assistant bg-violet-50 text-ink-900",
+                  : "message-bubble-assistant text-ink-900",
               )}
             >
               {m.role === "assistant" ? (
@@ -488,22 +538,21 @@ export function ChatPage() {
               )}
             </div>
           ))}
-          {(sendMessage.isPending || isSending) && (
+          {(sendMessage.isPending || isSending) && streamedContent && (
+            <div className="message-bubble message-bubble-assistant text-sm leading-relaxed text-ink-900">
+              <MessageContent content={streamedContent} />
+            </div>
+          )}
+          {(sendMessage.isPending || isSending) && !streamedContent && (
             <StatusBubble
               active
-              steps={
-                mode === "web"
-                  ? ["Searching the web…", "Reading sources…", "Writing an answer…"]
-                  : mode === "rag"
-                    ? ["Searching your documents…", "Writing an answer…"]
-                    : ["Thinking…", "Writing an answer…"]
-              }
+              steps={[streamStatus || "Thinking…"]}
             />
           )}
           <div ref={bottomRef} />
         </div>
 
-        <form onSubmit={onSubmit} className="border-t border-ink-200/70 p-4">
+        <form onSubmit={onSubmit} className="chat-composer border-t p-4">
           {error && (
             <div className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
               {error}

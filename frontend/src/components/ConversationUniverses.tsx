@@ -63,12 +63,14 @@ export function ConversationUniverses({ workspaceId, conversation, conversations
     }
   }
 
-  return <div className="flex flex-wrap items-center gap-3 border-b border-violet-100 bg-violet-50/60 px-4 py-2 text-xs">
-    <button type="button" disabled={disabled} onClick={() => setOpen(true)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-40">
-      <GitBranch size={16} /> Parallel universes
-    </button>
-    {parent && <Link className="flex items-center gap-1 text-slate-600 hover:text-violet-700" to={`/app/w/${workspaceId}/chat/${parent.id}`}><ArrowUpRight size={13} /> Source: {parent.title.slice(0, 35)}</Link>}
-    {children.length > 0 && <span className="text-slate-500">{children.length} {children.length === 1 ? "branch" : "branches"}</span>}
+  return <>
+    <div className="flex min-w-0 flex-wrap items-center gap-1 text-xs">
+      <button type="button" disabled={disabled} onClick={() => setOpen(true)} className="flex items-center gap-1.5 rounded-lg border border-violet-100 bg-violet-50/70 px-2.5 py-2 font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-40">
+        <GitBranch size={14} /> <span className="hidden xl:inline">Parallel universes</span><span className="xl:hidden">Branches</span>
+      </button>
+      {parent && <Link className="flex items-center gap-1 text-slate-600 hover:text-violet-700" to={`/app/w/${workspaceId}/chat/${parent.id}`}><ArrowUpRight size={13} /> Source: {parent.title.slice(0, 24)}</Link>}
+      {children.length > 0 && <span className="text-slate-500">{children.length} {children.length === 1 ? "branch" : "branches"}</span>}
+    </div>
     <dialog ref={dialog} onCancel={(e) => { if (busy) e.preventDefault(); }} onClose={() => setOpen(false)} aria-labelledby="universes-title"
       className="m-auto max-h-[85dvh] w-[calc(100%_-_24px)] max-w-[900px] overflow-y-auto rounded-3xl border border-violet-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60">
       <div className="bg-gradient-to-br from-violet-950 via-indigo-950 to-slate-900 p-6 text-white">
@@ -130,5 +132,5 @@ export function ConversationUniverses({ workspaceId, conversation, conversations
         </button>
       </form>
     </dialog>
-  </div>;
+  </>;
 }

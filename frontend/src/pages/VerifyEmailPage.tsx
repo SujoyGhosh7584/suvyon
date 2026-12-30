@@ -6,7 +6,7 @@ import { getErrorMessage } from "@/lib/api";
 import { authApi } from "@/lib/services";
 
 export function VerifyEmailPage() {
-  const { user, refreshUser, logout } = useAuth();
+  const { user, loading, refreshUser, logout } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [email, setEmail] = useState(user?.email || params.get("email") || "");
@@ -20,7 +20,15 @@ export function VerifyEmailPage() {
     if (user?.email) setEmail(user.email);
   }, [user?.email]);
 
-  if (user?.is_verified) {
+  if (loading) {
+    return <div className="auth-loading">Checking your session…</div>;
+  }
+
+  if (
+    user?.is_guest ||
+    user?.is_verified ||
+    (user && !user.email_verification_required)
+  ) {
     return <Navigate to="/app" replace />;
   }
 

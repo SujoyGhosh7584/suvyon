@@ -47,7 +47,9 @@ def retrieve_context(
     Returns empty string if no chunks found.
     """
     query_embedding = embed_query(query)
-    chunks = similarity_search(session, knowledge_base_id, query_embedding, top_k)
+    chunks = similarity_search(
+        session, knowledge_base_id, query_embedding, top_k, query_text=query
+    )
 
     if not chunks:
         return ""
@@ -72,7 +74,7 @@ def retrieve_context_with_sources(
     if max_distance is not None:
         kwargs["max_distance"] = max_distance
     chunks = similarity_search(
-        session, knowledge_base_id, query_embedding, **kwargs
+        session, knowledge_base_id, query_embedding, query_text=query, **kwargs
     )
 
     if not chunks:
@@ -86,7 +88,8 @@ def retrieve_context_with_sources(
             session.query(Document).filter(Document.id == chunk.document_id).first()
         )
         document_name = document.name if document else "unknown document"
-        context_parts.append(f"[{document_name}] {chunk.content.strip()}")
+        page = f", page {chunk.page_number}" if chunk.page_number is not None else ""
+        context_parts.append(f"[{document_name}{page}] {chunk.content.strip()}")
         sources.append(document_name)
 
     return context_parts, sources

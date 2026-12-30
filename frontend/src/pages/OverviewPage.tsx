@@ -31,7 +31,7 @@ export function OverviewPage() {
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-300">Start a conversation, launch a specialist mission, or add trusted knowledge for more precise answers.</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Link to={`/app/w/${workspaceId}/chat`} className="btn-primary"><MessageSquare size={16} /> Ask Suvyon</Link>
-              <Link to={`/app/w/${workspaceId}/agents`} className="rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-semibold transition hover:bg-white/15"><Bot className="mr-2 inline" size={16} />Launch agent</Link>
+              <Link to={`/app/w/${workspaceId}/agents`} className="inline-flex items-center rounded-xl border border-indigo-300/60 bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white shadow-md transition hover:bg-indigo-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"><Bot className="mr-2 inline" size={16} />Launch agent</Link>
             </div>
           </div>
         </div>

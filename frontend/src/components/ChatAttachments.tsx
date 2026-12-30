@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, LoaderCircle, Paperclip, X } from "lucide-react";
+import { FileText, LoaderCircle, Paperclip, RotateCw, X } from "lucide-react";
 import { getErrorMessage } from "@/lib/api";
 import { conversationsApi, documentsApi } from "@/lib/services";
 
@@ -11,7 +11,14 @@ export function ChatAttachments({ workspaceId, conversationId }: Props) {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const queryKey = ["chat-documents", workspaceId, conversationId];
-  const { data: documents = [] } = useQuery({ queryKey, queryFn: () => conversationsApi.documents(workspaceId, conversationId) });
+  const { data: documents = [] } = useQuery({
+    queryKey,
+    queryFn: () => conversationsApi.documents(workspaceId, conversationId),
+    refetchInterval: (query) =>
+      query.state.data?.some((document) => ["pending", "processing"].includes(document.status))
+        ? 1500
+        : false,
+  });
   const upload = useMutation({
     mutationFn: (file: File) => conversationsApi.uploadDocument(workspaceId, conversationId, file),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey }); setOpen(true); },
@@ -19,6 +26,10 @@ export function ChatAttachments({ workspaceId, conversationId }: Props) {
   });
   const remove = useMutation({
     mutationFn: (documentId: string) => documentsApi.remove(workspaceId, documentId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+  });
+  const retry = useMutation({
+    mutationFn: (documentId: string) => documentsApi.retry(workspaceId, documentId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey }),
   });
 
@@ -37,6 +48,8 @@ export function ChatAttachments({ workspaceId, conversationId }: Props) {
               <div key={document.id} className="flex items-center gap-2 rounded-xl bg-slate-50 px-2.5 py-2 text-xs">
                 <FileText className={document.status === "ready" ? "text-emerald-600" : document.status === "failed" ? "text-red-600" : "text-amber-600"} size={14} />
                 <span className="min-w-0 flex-1 truncate" title={document.error_message || document.name}>{document.name}</span>
+                {document.status === "failed" && <button type="button" className="rounded-lg p-1 text-amber-700 hover:bg-amber-50 disabled:opacity-50" onClick={() => retry.mutate(document.id)} disabled={retry.isPending} aria-label={`Retry processing ${document.name}`}><RotateCw size={13} /></button>}
+                {(document.status === "pending" || document.status === "processing") && <span className="text-[10px] text-amber-700">{document.status}</span>}
                 <button type="button" className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => remove.mutate(document.id)} aria-label={`Remove ${document.name} from this chat`}><X size={13} /></button>
               </div>
             ))}

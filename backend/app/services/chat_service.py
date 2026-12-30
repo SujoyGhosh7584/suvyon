@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.runner import _call_tool, _normalize_arguments
 from app.ai.providers.base import LLMMessage
-from app.ai.router import route_chat, route_stream
+from app.ai.router import route_chat, route_stream, route_stream_events
 from app.models.conversation import Conversation
 from app.models.knowledge_base import KnowledgeBase
 from app.models.message import Message, MessageRole
@@ -388,19 +388,35 @@ class ChatService:
         extra_sources: list[str] = []
 
         if schemas:
-            response = route_chat(
+            stream_metadata = {}
+            response_content = ""
+            tool_calls = None
+            for event in route_stream_events(
                 messages,
-                provider_name=conversation.provider,
-                model_id=conversation.model,
+                provider_name=pin_provider,
+                model_id=pin_model,
+                metadata=stream_metadata,
                 api_keys=getattr(self, "_api_keys", {}),
                 tools=schemas,
+            ):
+                if event.content:
+                    response_content += event.content
+                    yield event.content
+                if event.tool_calls:
+                    tool_calls = event.tool_calls
+            pin_provider = stream_metadata.get("provider", pin_provider)
+            pin_model = stream_metadata.get(
+                "routing_model", stream_metadata.get("model", pin_model)
             )
-            pin_provider, pin_model = response.provider, getattr(response, "routing_model", None) or response.model
-            if response.tool_calls:
+            if tool_calls:
                 messages.append(
-                    LLMMessage(role="assistant", content="", tool_calls=response.tool_calls)
+                    LLMMessage(
+                        role="assistant",
+                        content=response_content,
+                        tool_calls=tool_calls,
+                    )
                 )
-                for call in response.tool_calls:
+                for call in tool_calls:
                     name = call.get("name") or ""
                     used.append(name)
                     result, rag_sources = self._run_chat_tool(
@@ -422,18 +438,22 @@ class ChatService:
                         )
                     )
                 messages.append(LLMMessage(role="user", content=_SYNTHESIZE))
-            elif (response.content or "").strip():
-                self._auto_stream_state = ("chat", [], response.provider, response.model)
-                yield response.content
+            elif response_content.strip():
+                self._auto_stream_state = (
+                    "chat",
+                    [],
+                    stream_metadata.get("provider", pin_provider),
+                    stream_metadata.get("model", pin_model),
+                )
                 return
+            else:
+                raise RuntimeError("The selected model returned an empty response.")
 
-        full = ""
         stream_metadata = {}
         for chunk in route_stream(
             messages, provider_name=pin_provider, model_id=pin_model,
             metadata=stream_metadata, api_keys=getattr(self, "_api_keys", {})
         ):
-            full += chunk
             yield chunk
         mode = self._mode_from_tools(used, extra_sources)
         self._auto_stream_state = (

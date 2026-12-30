@@ -131,3 +131,84 @@ def test_empty_selection_excludes_shared_bases_but_keeps_chat_files(monkeypatch)
     )
 
     assert searched == [chat_id]
+
+
+def test_streaming_auto_chat_yields_text_without_buffering_the_full_answer(monkeypatch):
+    from app.ai.providers.base import LLMStreamEvent, LLMMessage
+
+    service = _service()
+    conversation = SimpleNamespace(
+        workspace_id=uuid4(),
+        id=uuid4(),
+        provider=None,
+        model=None,
+    )
+    monkeypatch.setattr(
+        service,
+        "_build_contextual_messages",
+        lambda **_kwargs: ([LLMMessage(role="user", content="hello")], []),
+    )
+    monkeypatch.setattr(service, "_auto_tool_schemas", lambda *_args: [{}])
+    monkeypatch.setattr(
+        "app.services.chat_service.route_stream_events",
+        lambda *_args, **_kwargs: iter([
+            LLMStreamEvent(content="first "),
+            LLMStreamEvent(content="token"),
+        ]),
+    )
+
+    chunks = list(service._stream_with_tools(conversation=conversation, content="hello"))
+
+    assert chunks == ["first ", "token"]
+    assert service._auto_stream_state[0] == "chat"
+
+
+def test_tool_stream_synthesis_reuses_routing_alias_not_reported_version(monkeypatch):
+    from app.ai.providers.base import LLMStreamEvent, LLMMessage
+
+    service = _service()
+    conversation = SimpleNamespace(
+        workspace_id=uuid4(),
+        id=uuid4(),
+        provider="test",
+        model="alias",
+    )
+    monkeypatch.setattr(
+        service,
+        "_build_contextual_messages",
+        lambda **_kwargs: ([LLMMessage(role="user", content="hello")], []),
+    )
+    monkeypatch.setattr(service, "_auto_tool_schemas", lambda *_args: [{}])
+
+    def stream_tool_call(*_args, metadata, **_kwargs):
+        metadata.update(
+            provider="test", model="actual-version", routing_model="alias"
+        )
+        yield LLMStreamEvent(
+            tool_calls=[
+                {
+                    "id": "call-1",
+                    "name": "search_knowledge",
+                    "arguments": {"query": "hello"},
+                }
+            ]
+        )
+
+    monkeypatch.setattr(
+        "app.services.chat_service.route_stream_events", stream_tool_call
+    )
+    monkeypatch.setattr(service, "_run_chat_tool", lambda *_args, **_kwargs: ("context", []))
+    captured = {}
+
+    def final_stream(_messages, *, provider_name, model_id, metadata, **_kwargs):
+        captured.update(provider=provider_name, model=model_id)
+        metadata.update(provider=provider_name, model="final-version")
+        yield "answer"
+
+    monkeypatch.setattr("app.services.chat_service.route_stream", final_stream)
+
+    chunks = list(service._stream_with_tools(conversation=conversation, content="hello"))
+
+    assert chunks == ["answer"]
+    assert captured == {"provider": "test", "model": "alias"}
+    assert service._auto_stream_state[2:] == ("test", "final-version")

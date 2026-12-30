@@ -32,6 +32,7 @@ from app.schemas.agent import (
 )
 from app.services.agent_service import AgentService
 from app.services.workspace_service import WorkspaceService
+from app.services.api_key_service import ApiKeyService
 from app.tools.registry import list_tools
 from app.tools.email_tool import send_approved_email
 
@@ -175,6 +176,7 @@ def run(
     current_user: Annotated[User, Depends(get_current_verified_user)],
     workspace_service: Annotated[WorkspaceService, Depends(get_workspace_service)],
     agent_service: Annotated[AgentService, Depends(get_agent_service)],
+    session: Annotated[Session, Depends(get_db)],
 ):
     _get_workspace_or_404(workspace_id, current_user, workspace_service)
     agent = _get_agent_or_404(agent_id, workspace_id, agent_service)
@@ -186,6 +188,7 @@ def run(
         request.content,
         history,
         pending_email=pending_email,
+        api_keys=ApiKeyService(session).decrypted_for_user(current_user.id),
     )
     agent_service.append_exchange(
         agent_id=agent.id,

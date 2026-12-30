@@ -1,12 +1,17 @@
-import os
+import asyncio
+import time
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import UUID
 
 from fastapi import UploadFile
+from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.constants import ALLOWED_DOCUMENT_TYPES, MAX_FILE_SIZE_MB
+from app.core.logger import logger
 from app.models.document import Document, DocumentStatus
 from app.rag.pipeline import process_document
 from app.repositories.document_repository import DocumentRepository
@@ -52,13 +57,8 @@ def _resolve_mime_type(filename: str, supplied_type: str | None, content: bytes)
 
 
 class DocumentService:
-    def __init__(
-        self,
-        document_repository: DocumentRepository,
-        session: Session,
-    ) -> None:
+    def __init__(self, document_repository: DocumentRepository) -> None:
         self._repo = document_repository
-        self._session = session
 
     def list_documents(self, *, workspace_id) -> list[Document]:
         return self._repo.get_by_workspace(workspace_id)
@@ -104,6 +104,7 @@ class DocumentService:
         document = Document(
             workspace_id=workspace_id,
             conversation_id=conversation_id,
+            knowledge_base_id=knowledge_base_id,
             name=safe_original_name,
             file_path=str(file_path),
             mime_type=mime_type,
@@ -120,12 +121,14 @@ class DocumentService:
             file_path.unlink(missing_ok=True)
             raise
 
-        # Process synchronously (Phase 13 moves this to Celery)
-        try:
-            process_document(self._session, document, knowledge_base_id)
-        finally:
-            file_path.unlink(missing_ok=True)
+        return document
 
+    def retry(self, *, document: Document) -> Document:
+        if not Path(document.file_path).is_file():
+            raise ValueError("The original file is no longer available. Upload it again.")
+
+        if not self._repo.queue_retry(document):
+            raise ValueError("This document is no longer failed and cannot be retried.")
         return document
 
     def delete_document(self, *, document: Document) -> None:
@@ -137,3 +140,113 @@ class DocumentService:
         except SQLAlchemyError:
             self._repo.rollback()
             raise
+
+
+def process_document_in_background(document_id: UUID) -> None:
+    from app.core.database import SessionLocal
+
+    with SessionLocal() as session:
+        result = session.execute(
+            update(Document)
+            .where(
+                Document.id == document_id,
+                Document.status == DocumentStatus.PENDING,
+            )
+            .values(
+                status=DocumentStatus.PROCESSING,
+                updated_at=datetime.now(timezone.utc),
+            )
+        )
+        if result.rowcount != 1:
+            session.rollback()
+            return
+        session.commit()
+        document = session.get(Document, document_id)
+        if document is None:
+            return
+        file_path = Path(document.file_path)
+        if document.knowledge_base_id is None:
+            document.status = DocumentStatus.FAILED.value
+            document.error_message = "This document is not associated with a knowledge base. Upload it again."
+            session.commit()
+            return
+        try:
+            process_document(session, document, document.knowledge_base_id)
+        except Exception:
+            logger.exception(
+                "Background document processing failed",
+                document_id=str(document_id),
+            )
+            return
+        file_path.unlink(missing_ok=True)
+
+
+def recover_interrupted_document_processing() -> None:
+    from app.core.database import SessionLocal
+
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=15)
+    with SessionLocal() as session:
+        result = session.execute(
+            update(Document)
+            .where(
+                Document.status == DocumentStatus.PROCESSING,
+                Document.updated_at < cutoff,
+            )
+            .values(
+                status=DocumentStatus.PENDING,
+                error_message=None,
+                updated_at=datetime.now(timezone.utc),
+            )
+        )
+        session.commit()
+        if result.rowcount:
+            logger.warning(
+                "Requeued interrupted document processing",
+                document_count=result.rowcount,
+            )
+
+
+def _pending_document_ids(session: Session) -> list[UUID]:
+    return list(
+        session.scalars(
+            select(Document.id)
+            .where(Document.status == DocumentStatus.PENDING)
+            .order_by(Document.created_at)
+            .limit(10)
+        )
+    )
+
+
+async def run_document_worker() -> None:
+    from app.core.database import SessionLocal
+
+    last_recovery = time.monotonic()
+    while True:
+        if time.monotonic() - last_recovery >= 30:
+            try:
+                await asyncio.to_thread(recover_interrupted_document_processing)
+            except SQLAlchemyError:
+                logger.exception("Could not recover interrupted documents")
+            last_recovery = time.monotonic()
+
+        try:
+            with SessionLocal() as session:
+                document_ids = _pending_document_ids(session)
+        except SQLAlchemyError:
+            logger.exception("Could not read queued documents")
+            await asyncio.sleep(2)
+            continue
+
+        if not document_ids:
+            await asyncio.sleep(1)
+            continue
+
+        for document_id in document_ids:
+            try:
+                await asyncio.to_thread(process_document_in_background, document_id)
+            except Exception:
+                logger.exception(
+                    "Document worker failed unexpectedly",
+                    document_id=str(document_id),
+                )
+                await asyncio.sleep(1)

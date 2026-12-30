@@ -5,7 +5,13 @@ from collections.abc import Iterator
 
 import httpx
 
-from app.ai.providers.base import BaseLLMProvider, LLMMessage, LLMResponse, ModelInfo
+from app.ai.providers.base import (
+    BaseLLMProvider,
+    LLMMessage,
+    LLMResponse,
+    LLMStreamEvent,
+    ModelInfo,
+)
 from app.core.config import settings
 
 _GROQ_API_URL = "https://api.groq.com/openai/v1"
@@ -168,9 +174,12 @@ class GroqProvider(BaseLLMProvider):
             tool_calls=tool_calls,
         )
 
-    def stream(self, messages: list[LLMMessage], model: str, **kwargs) -> Iterator[str]:
+    def stream_events(
+        self, messages: list[LLMMessage], model: str, **kwargs
+    ) -> Iterator[LLMStreamEvent]:
         metadata = kwargs.pop("_metadata", None)
         api_key = kwargs.pop("_api_key", None)
+        tool_call_deltas: dict[int, dict] = {}
         with httpx.Client(timeout=120) as client:
             with client.stream(
                 "POST",
@@ -184,9 +193,40 @@ class GroqProvider(BaseLLMProvider):
                         chunk = json.loads(line[6:])
                         if metadata is not None and chunk.get("model"):
                             metadata["model"] = chunk["model"]
-                        delta = chunk["choices"][0]["delta"].get("content", "")
-                        if delta:
-                            yield delta
+                        delta = chunk["choices"][0]["delta"]
+                        content = delta.get("content", "")
+                        if content:
+                            yield LLMStreamEvent(content=content)
+                        for item in delta.get("tool_calls") or []:
+                            index = item.get("index", 0)
+                            call = tool_call_deltas.setdefault(index, {
+                                "id": "",
+                                "type": "function",
+                                "function": {"name": "", "arguments": ""},
+                            })
+                            call["id"] = item.get("id") or call["id"]
+                            function = item.get("function") or {}
+                            call["function"]["name"] += function.get("name") or ""
+                            call["function"]["arguments"] += function.get("arguments") or ""
+        if tool_call_deltas:
+            calls = []
+            for index in sorted(tool_call_deltas):
+                wire_call = tool_call_deltas[index]
+                try:
+                    arguments = json.loads(wire_call["function"]["arguments"] or "{}")
+                except json.JSONDecodeError:
+                    arguments = {}
+                calls.append({
+                    "id": wire_call["id"] or f"call_{uuid.uuid4().hex[:12]}",
+                    "name": wire_call["function"]["name"],
+                    "arguments": arguments,
+                })
+            yield LLMStreamEvent(tool_calls=calls)
+
+    def stream(self, messages: list[LLMMessage], model: str, **kwargs) -> Iterator[str]:
+        for event in self.stream_events(messages, model, **kwargs):
+            if event.content:
+                yield event.content
 
     def list_models(self) -> list[ModelInfo]:
         return _MODELS

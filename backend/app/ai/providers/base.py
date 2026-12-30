@@ -24,6 +24,12 @@ class LLMResponse:
 
 
 @dataclass
+class LLMStreamEvent:
+    content: str = ""
+    tool_calls: list[dict] | None = None
+
+
+@dataclass
 class ModelInfo:
     provider: str
     model_id: str
@@ -51,6 +57,12 @@ class BaseLLMProvider(ABC):
         self, messages: list[LLMMessage], model: str, **kwargs
     ) -> Iterator[str]:
         """Stream response tokens one chunk at a time."""
+
+    def stream_events(
+        self, messages: list[LLMMessage], model: str, **kwargs
+    ) -> Iterator[LLMStreamEvent]:
+        for content in self.stream(messages, model, **kwargs):
+            yield LLMStreamEvent(content=content)
 
     @abstractmethod
     def list_models(self) -> list[ModelInfo]:

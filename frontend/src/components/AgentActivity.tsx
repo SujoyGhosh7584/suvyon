@@ -3,9 +3,29 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, LoaderCircle, Square } from "lucide-react";
 import { agentsApi } from "@/lib/services";
 import { getErrorMessage } from "@/lib/api";
-import type { Agent, ModelInfo, PendingEmailDraft } from "@/types/api";
+import type { Agent, ModelInfo, PendingEmailDraft, SavedAgentRun } from "@/types/api";
 
 const active = (status: string) => ["queued", "running", "stopping"].includes(status);
+
+function eventLabel(event: SavedAgentRun["events"][number] | undefined, status: string) {
+  if (status === "queued") return "Queued";
+  if (status === "stopping") return "Stopping after the current step";
+  if (!active(status)) return status.replace(/_/g, " ");
+  if (!event || event.kind === "model_started") return "Thinking through the next step";
+  if (event.kind === "tool_started") {
+    const labels: Record<string, string> = {
+      search_knowledge: "Searching your documents",
+      web_search: "Searching the web",
+      wikipedia: "Checking reference sources",
+      generate_image: "Creating an image",
+      draft_email: "Preparing an email draft",
+      send_email: "Preparing an email",
+    };
+    return labels[event.tool || ""] || `Using ${event.tool?.replace(/_/g, " ") || "a tool"}`;
+  }
+  if (event.kind === "tool_failed" || event.kind === "error") return "Recovering from an issue";
+  return "Reviewing the results";
+}
 
 export function useAgentExecution(workspaceId: string, agentId: string | undefined, agent: Agent | undefined, onDraft: (draft: PendingEmailDraft | null) => void) {
   const client = useQueryClient();
@@ -81,13 +101,17 @@ export function AgentActivity({ execution, models }: { execution: ReturnType<typ
       {run.status === "stopping" && <p role="status" className="mt-2 text-xs">Stopping after the in-flight request returns. No further tools will start.</p>}
       {run.status === "awaiting_approval" && <button type="button" className="btn-outline mt-2 text-xs" onClick={() => execution.reviewDraft(run.id)}>Review email draft</button>}
       <p className="mt-2 text-xs text-slate-500">Requested: {run.config.provider || "Auto"} / {run.config.model || "default"}{run.provider && <> · Responded: {run.provider} / {run.model}</>}</p>
-      <ol className="mt-3 max-h-72 space-y-2 overflow-y-auto border-l border-teal-200 pl-3">
-        {run.events.map((event, i) => <li key={i} className="text-xs">
-          <span className={event.kind.includes("failed") || event.kind === "error" ? "text-red-700" : "text-slate-700"}>{event.summary}</span>
-          {event.model && <span className="ml-1 text-slate-500">({event.provider}/{event.model})</span>}
-          {(event.arguments || event.output) && <details className="mt-1"><summary className="cursor-pointer text-teal-700">Details</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-2">{event.output || JSON.stringify(event.arguments, null, 2)}</pre></details>}
-        </li>)}
-      </ol>
+      {active(run.status) && <p role="status" className="mt-3 text-sm font-medium text-teal-800">{eventLabel(run.events[run.events.length - 1], run.status)}…</p>}
+      {run.events.length > 0 && <details className="mt-3">
+        <summary className="cursor-pointer text-xs text-teal-700">Activity details</summary>
+        <ol className="mt-2 max-h-72 space-y-2 overflow-y-auto border-l border-teal-200 pl-3">
+          {run.events.map((event, i) => <li key={i} className="text-xs">
+            <span className={event.kind.includes("failed") || event.kind === "error" ? "text-red-700" : "text-slate-700"}>{event.summary}</span>
+            {event.model && <span className="ml-1 text-slate-500">({event.provider}/{event.model})</span>}
+            {(event.arguments || event.output) && <details className="mt-1"><summary className="cursor-pointer text-teal-700">Details</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-2">{event.output || JSON.stringify(event.arguments, null, 2)}</pre></details>}
+          </li>)}
+        </ol>
+      </details>}
       {!active(run.status) && run.content && <p className="mt-3 whitespace-pre-wrap text-xs text-slate-600">{run.content.slice(0, 400)}{run.content.length > 400 ? "… See the full answer in chat." : ""}</p>}
     </details>)}
   </section>;

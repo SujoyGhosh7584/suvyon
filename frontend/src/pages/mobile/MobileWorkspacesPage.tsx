@@ -8,6 +8,7 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { getErrorMessage } from "@/lib/api";
 import { workspacesApi } from "@/lib/services";
 import { BrandOrb } from "@/components/AIBackdrop";
+import { GuestTrialBanner } from "@/components/GuestTrialBanner";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -67,6 +68,7 @@ export function MobileWorkspacesPage() {
 
   return (
     <div className="workspace-directory relative min-h-[100dvh] px-5 pb-10 pt-[max(1rem,env(safe-area-inset-top))] text-white">
+      <GuestTrialBanner compact />
 
       <div className="relative mb-2 flex items-center justify-between">
         <BrandOrb />
@@ -78,7 +80,7 @@ export function MobileWorkspacesPage() {
             navigate("/login");
           }}
         >
-          Sign out
+          {user?.is_guest ? "End guest session" : "Sign out"}
         </button>
       </div>
 

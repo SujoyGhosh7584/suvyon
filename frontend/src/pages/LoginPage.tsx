@@ -27,6 +27,7 @@ export function LoginPage() {
     <AuthScreen
       title="Welcome back"
       subtitle="Sign in to continue to your workspace."
+      showGuestTrial
       footer={
         <>
           No account?{" "}

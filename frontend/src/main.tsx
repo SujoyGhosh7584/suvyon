@@ -24,13 +24,13 @@ createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <ViewportProvider>
-          <ThemeProvider>
-            <WorkspaceProvider>
-              <AuthProvider>
+          <WorkspaceProvider>
+            <AuthProvider>
+              <ThemeProvider>
                 <App />
-              </AuthProvider>
-            </WorkspaceProvider>
-          </ThemeProvider>
+              </ThemeProvider>
+            </AuthProvider>
+          </WorkspaceProvider>
         </ViewportProvider>
       </BrowserRouter>
     </QueryClientProvider>

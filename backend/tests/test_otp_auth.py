@@ -184,3 +184,25 @@ def test_forgot_password_fails_clearly_without_smtp():
     with pytest.raises(SmtpNotConfiguredError, match="SMTP is not configured"):
         service.request_password_reset("ada@example.com")
     assert sent == []
+
+
+def test_guest_accounts_do_not_use_email_verification_or_password_reset():
+    guest = SimpleNamespace(
+        email="trial@example.com",
+        is_active=True,
+        is_verified=False,
+        is_guest=True,
+    )
+
+    def smtp_unavailable() -> None:
+        raise SmtpNotConfiguredError("SMTP is not configured. Email was not sent.")
+
+    service = OtpService(
+        otp_repository=_FakeOtpRepo(),
+        user_repository=_FakeUsers(guest),
+        require_smtp=smtp_unavailable,
+        send_email=lambda *args: pytest.fail("Guest accounts must not receive email"),
+    )
+
+    service.send_verification(guest.email)
+    service.request_password_reset(guest.email)

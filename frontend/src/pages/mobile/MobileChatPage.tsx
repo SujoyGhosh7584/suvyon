@@ -28,6 +28,7 @@ export function MobileChatPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const bottomRef = useRef<HTMLDivElement>(null);
+  const streamTargetRef = useRef<string | null>(conversationId || null);
 
   const [content, setContent] = useState("");
   const [provider, setProvider] = useState("");
@@ -36,6 +37,8 @@ export function MobileChatPage() {
   const [knowledgeBaseIds, setKnowledgeBaseIds] = useState<string[] | null>(null);
   const [error, setError] = useState("");
   const [optimistic, setOptimistic] = useState<Message[]>([]);
+  const [streamedContent, setStreamedContent] = useState("");
+  const [streamStatus, setStreamStatus] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [showTune, setShowTune] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -70,19 +73,27 @@ export function MobileChatPage() {
   const providerModels = models.filter((m) => !provider || m.provider === provider);
 
   useEffect(() => {
+    streamTargetRef.current = conversationId || null;
     setOptimistic([]);
     setKnowledgeBaseIds(null);
+    setStreamedContent("");
+    setStreamStatus("");
   }, [conversationId]);
 
   useEffect(() => {
     if (!conversationId || !activeConversation) return;
     setProvider(activeConversation.provider || "");
     setModel(activeConversation.model || "");
-  }, [conversationId, activeConversation?.id]);
+  }, [
+    conversationId,
+    activeConversation?.id,
+    activeConversation?.provider,
+    activeConversation?.model,
+  ]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, optimistic]);
+  }, [messages, optimistic, streamedContent]);
 
   const createConversation = useMutation({
     mutationFn: () =>
@@ -113,6 +124,8 @@ export function MobileChatPage() {
       const text = content.trim();
       if (!text) throw new Error("Message cannot be empty.");
       setContent("");
+      setStreamedContent("");
+      setStreamStatus("Preparing your response…");
       setOptimistic((prev) => [
         ...prev,
         {
@@ -127,21 +140,31 @@ export function MobileChatPage() {
           is_edited: false,
         },
       ]);
-      return conversationsApi.sendMessage(workspaceId, conversationId, {
+      return conversationsApi.streamMessage(workspaceId, conversationId, {
         content: text,
         provider: provider || null,
         model: model || null,
         knowledge_base_ids: knowledgeBaseIds,
         mode: mode === "auto" ? null : mode,
+      }, (chunk) => {
+        if (streamTargetRef.current === conversationId) {
+          setStreamedContent((current) => current + chunk);
+        }
+      }, (status) => {
+        if (streamTargetRef.current === conversationId) setStreamStatus(status);
       });
     },
     onSuccess: () => {
       setOptimistic([]);
+      setStreamedContent("");
+      setStreamStatus("");
       queryClient.invalidateQueries({ queryKey: ["messages", workspaceId, conversationId] });
       queryClient.invalidateQueries({ queryKey: ["conversations", workspaceId] });
     },
     onError: (err) => {
       setOptimistic([]);
+      setStreamedContent("");
+      setStreamStatus("");
       setError(getErrorMessage(err));
     },
   });
@@ -185,17 +208,43 @@ export function MobileChatPage() {
       if (!text) return;
       setContent("");
       setIsSending(true);
+      streamTargetRef.current = created.id;
+      setStreamedContent("");
+      setStreamStatus("Preparing your response…");
       try {
-        await conversationsApi.sendMessage(workspaceId, created.id, {
+        setOptimistic([{
+          id: `temp-${Date.now()}`,
+          conversation_id: created.id,
+          role: "user",
+          content: text,
+          provider: null,
+          model: null,
+          prompt_tokens: null,
+          completion_tokens: null,
+          is_edited: false,
+        }]);
+        await conversationsApi.streamMessage(workspaceId, created.id, {
           content: text,
           provider: provider || null,
           model: model || null,
           knowledge_base_ids: knowledgeBaseIds,
           mode: mode === "auto" ? null : mode,
+        }, (chunk) => {
+          if (streamTargetRef.current === created.id) {
+            setStreamedContent((current) => current + chunk);
+          }
+        }, (status) => {
+          if (streamTargetRef.current === created.id) setStreamStatus(status);
         });
+        setOptimistic([]);
+        setStreamedContent("");
+        setStreamStatus("");
         queryClient.invalidateQueries({ queryKey: ["messages", workspaceId, created.id] });
         queryClient.invalidateQueries({ queryKey: ["conversations", workspaceId] });
       } catch (err) {
+        setOptimistic([]);
+        setStreamedContent("");
+        setStreamStatus("");
         setError(getErrorMessage(err));
       } finally {
         setIsSending(false);
@@ -270,7 +319,7 @@ export function MobileChatPage() {
   }
 
   return (
-    <div className="page-enter flex h-full flex-col bg-white/65 backdrop-blur-xl">
+    <div className="chat-workbench page-enter flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-white/70 bg-white/60 px-3 py-2.5 backdrop-blur-xl">
         <button
           type="button"
@@ -399,7 +448,7 @@ export function MobileChatPage() {
               "message-bubble rounded-[1.35rem] px-3.5 py-2.5 text-sm leading-relaxed",
               m.role === "user"
                 ? "message-bubble-user ml-auto rounded-br-md bg-[var(--primary)] text-white"
-                : "message-bubble-assistant rounded-bl-md bg-white text-ink-900 shadow-sm ring-1 ring-violet-100",
+                : "message-bubble-assistant rounded-bl-md text-ink-900",
             )}
           >
             {m.role === "assistant" ? (
@@ -414,22 +463,21 @@ export function MobileChatPage() {
             )}
           </div>
         ))}
-        {(sendMessage.isPending || isSending) && (
+        {(sendMessage.isPending || isSending) && streamedContent && (
+          <div className="message-bubble message-bubble-assistant text-sm leading-relaxed text-ink-900">
+            <MessageContent content={streamedContent} />
+          </div>
+        )}
+        {(sendMessage.isPending || isSending) && !streamedContent && (
           <StatusBubble
             active
-            steps={
-              mode === "web"
-                ? ["Searching the web…", "Reading sources…", "Writing an answer…"]
-                : mode === "rag"
-                  ? ["Searching your documents…", "Writing an answer…"]
-                  : ["Thinking…", "Writing an answer…"]
-            }
+            steps={[streamStatus || "Thinking…"]}
           />
         )}
         <div ref={bottomRef} />
       </div>
 
-      <form onSubmit={onSubmit} className="border-t border-white/70 bg-white/70 px-3 py-2.5 backdrop-blur-xl">
+      <form onSubmit={onSubmit} className="chat-composer border-t px-3 py-2.5 backdrop-blur-xl">
         {error && (
           <div className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>
         )}

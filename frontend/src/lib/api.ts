@@ -13,21 +13,25 @@ export const TOKEN_KEYS = {
 } as const;
 
 export function getAccessToken() {
-  return localStorage.getItem(TOKEN_KEYS.access);
+  return sessionStorage.getItem(TOKEN_KEYS.access) || localStorage.getItem(TOKEN_KEYS.access);
 }
 
 export function getRefreshToken() {
-  return localStorage.getItem(TOKEN_KEYS.refresh);
+  return sessionStorage.getItem(TOKEN_KEYS.refresh) || localStorage.getItem(TOKEN_KEYS.refresh);
 }
 
-export function setTokens(access: string, refresh: string) {
-  localStorage.setItem(TOKEN_KEYS.access, access);
-  localStorage.setItem(TOKEN_KEYS.refresh, refresh);
+export function setTokens(access: string, refresh: string, sessionOnly = false) {
+  clearTokens();
+  const storage = sessionOnly ? sessionStorage : localStorage;
+  storage.setItem(TOKEN_KEYS.access, access);
+  storage.setItem(TOKEN_KEYS.refresh, refresh);
 }
 
 export function clearTokens() {
   localStorage.removeItem(TOKEN_KEYS.access);
   localStorage.removeItem(TOKEN_KEYS.refresh);
+  sessionStorage.removeItem(TOKEN_KEYS.access);
+  sessionStorage.removeItem(TOKEN_KEYS.refresh);
 }
 
 export const api = axios.create({
@@ -46,18 +50,41 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 let refreshing: Promise<string | null> | null = null;
 
 async function refreshAccessToken(): Promise<string | null> {
+  const sessionOnly = sessionStorage.getItem(TOKEN_KEYS.refresh) !== null;
   const refresh = getRefreshToken();
   if (!refresh) return null;
   try {
     const { data } = await axios.post(`${API_BASE}/auth/refresh`, {
       refresh_token: refresh,
     });
-    setTokens(data.access_token, data.refresh_token);
+    setTokens(data.access_token, data.refresh_token, sessionOnly);
     return data.access_token as string;
   } catch {
     clearTokens();
     return null;
   }
+}
+
+export async function authenticatedFetch(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = getAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  let response = await fetch(input, { ...init, headers });
+  if (response.status !== 401) return response;
+
+  const refreshed = await refreshAccessToken();
+  if (!refreshed) {
+    if (window.location.pathname !== "/login") window.location.href = "/login";
+    throw new Error("Your session has expired. Please sign in again.");
+  }
+
+  headers.set("Authorization", `Bearer ${refreshed}`);
+  response = await fetch(input, { ...init, headers });
+  return response;
 }
 
 api.interceptors.response.use(
@@ -93,11 +120,7 @@ export function getErrorMessage(error: unknown, fallback = "Something went wrong
     }
     const message = error.message || fallback;
     if (!error.response && /network error/i.test(message)) {
-      return (
-        "The API did not finish the request (timeout or dropped connection). " +
-        "Sending email from the Vercel app uses Render, which blocks Gmail SMTP on the free plan. " +
-        "Drafts still work. Set RESEND_API_KEY or SENDGRID_API_KEY on Render, or upgrade the instance."
-      );
+      return "The API request did not finish (timeout or connection dropped). Please retry.";
     }
     return message;
   }

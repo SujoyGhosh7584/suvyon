@@ -36,11 +36,13 @@ def test_agent_run_uses_and_persists_server_history(monkeypatch):
     service = FakeAgentService()
     captured = {}
 
-    def fake_run_agent(agent, content, history, pending_email):
+    def fake_run_agent(agent, content, history, pending_email, api_keys=None):
         captured["history"] = history
+        captured["api_keys"] = api_keys
         return "new server-side answer"
 
     monkeypatch.setattr(agent_routes, "run_agent", fake_run_agent)
+    monkeypatch.setattr(agent_routes.ApiKeyService, "decrypted_for_user", lambda *_args: {})
     workspace_id = uuid4()
     response = agent_routes.run(
         workspace_id=workspace_id,
@@ -54,9 +56,11 @@ def test_agent_run_uses_and_persists_server_history(monkeypatch):
             get_workspace=lambda **kwargs: SimpleNamespace(id=workspace_id)
         ),
         agent_service=service,
+        session=SimpleNamespace(),
     )
 
     assert captured["history"] == service.persisted_history
+    assert captured["api_keys"] == {}
     assert service.saved_exchange == {
         "agent_id": service.agent.id,
         "user_content": "new question",
